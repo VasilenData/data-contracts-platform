@@ -217,6 +217,32 @@ def _source_types(source: str | None) -> dict[str, str]:
     return {name: kind_of(duck) for name, duck, *_ in rows if kind_of(duck) in TYPES}
 
 
+def _combination(
+    tname: str, args: dict[str, Any], config: dict[str, Any], imported: set[str], model: str, notes: list[str]
+) -> list[str] | None:
+    """Columns of a dbt_utils.unique_combination_of_columns test, or None (with a note) if it cannot be imported."""
+    if tname.removeprefix("dbt_utils.") != "unique_combination_of_columns":
+        return None
+    cols = args.get("combination_of_columns")
+    why = None
+    if not (isinstance(cols, list) and len(cols) >= 2 and all(isinstance(c, str) for c in cols)):
+        why = "needs a combination_of_columns list of at least two names"
+    elif len(set(cols)) != len(cols):
+        why = "a column is listed twice"
+    elif missing := [c for c in cols if c not in imported]:
+        why = f"column {missing[0]} was not imported"
+    elif str(config.get("severity", "error")).lower() == "warn":
+        why = "severity warn: contract rules have no warn level"
+    elif any(k in config for k in ("error_if", "warn_if", "limit", "fail_calc")):
+        why = "failure thresholds (error_if, warn_if, limit, fail_calc) have no contract equivalent"
+    elif config.get("where"):
+        why = f"where filter {str(config['where'])!r} cannot be expressed on a rule"
+    if why:
+        notes.append(f"skipped unique_combination_of_columns on model {model}: {why}")
+        return None
+    return list(cols)
+
+
 def _pick_model(parsed: Any, model: str | None) -> dict[str, Any]:
     if not isinstance(parsed, dict):
         raise ContractError("schema file must be a YAML mapping")
@@ -297,12 +323,19 @@ def import_dbt_report(
             done += _apply_test(tname, args, col, notes, rels)
         columns.append(col)
 
+    together: list[list[str]] = []
     for item in _items(entry):
         total += 1
-        tname, _, _ = _split(item)
-        notes.append(
-            f"skipped {tname} on model {entry['name']}: model-level tests span columns and have no contract rule"
-        )
+        tname, args, config = _split(item)
+        combo = _combination(tname, args, config, {c["name"] for c in columns}, entry["name"], notes)
+        if combo is not None:
+            if combo not in together:
+                together.append(combo)
+            done += 1
+        elif not tname.removeprefix("dbt_utils.") == "unique_combination_of_columns":
+            notes.append(
+                f"skipped {tname} on model {entry['name']}: model-level tests span columns and have no contract rule"
+            )
     for item in entry.get("constraints") or []:
         total += 1
         kind = item.get("type") if isinstance(item, dict) else item
@@ -320,6 +353,8 @@ def import_dbt_report(
     }
     if rels:
         raw["relationships"] = rels
+    if together:
+        raw["unique_together"] = together
     return Imported(raw, notes, done, total, entry["name"])
 
 
@@ -342,4 +377,8 @@ def dbt_contract_yaml(raw: dict[str, Any], schema_path: str, model: str, notes: 
         out.append("relationships:")
         for r in raw["relationships"]:
             out.append("  - {" + ", ".join(f"{k}: {_flow(v)}" for k, v in r.items()) + "}")
+    if raw.get("unique_together"):
+        out.append("unique_together:")
+        for combo in raw["unique_together"]:
+            out.append("  - " + _flow(combo))
     return "\n".join(out) + "\n"
