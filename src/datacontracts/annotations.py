@@ -40,6 +40,8 @@ def locate(contract_text: str, rule: str) -> int | None:
         return _line_of(
             contract_text, rf"name:\s*[\"']?{re.escape(name)}[\"']?\s*[,}}]|name:\s*[\"']?{re.escape(name)}[\"']?\s*$"
         )
+    if kind == "unique_together" and name:
+        return _line_of(contract_text, r"^\s*unique_together\s*:")
     if kind == "check" and name:
         return _line_of(contract_text, rf"name:\s*[\"']?{re.escape(name)}[\"']?\s*[,}}]")
     if rule in DATASET_RULES:
