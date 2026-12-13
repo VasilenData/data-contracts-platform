@@ -222,6 +222,11 @@ def validate(
         if rel_rule.column in {c.name for c in present}:
             results.append(_relationship(con, rel, rel_rule, refs[rel_rule.to], n, sample_size))
 
+    present_names = {c.name for c in present}
+    for combo in contract.unique_together:
+        if set(combo) <= present_names:
+            results.append(_unique_together(con, rel, combo, n, sample_size))
+
     if contract.min_rows:
         short = max(0, contract.min_rows - n)
         results.append(
@@ -281,6 +286,24 @@ def _relationship(
     except duckdb.Error as exc:
         return RuleResult(name, "error", 1, 1, 0.0, f"could not compare with {rule.to}: {exc}")
     return RuleResult(name, "error", bad, n, rule.max_violation_rate, detail, samples)
+
+
+def _unique_together(con: duckdb.DuckDBPyConnection, rel: str, combo: tuple[str, ...], n: int, k: int) -> RuleResult:
+    """Count rows beyond the first for each repeated combination of values.
+
+    Like dbt_utils.unique_combination_of_columns, nulls count as values: two rows with the
+    same non-null part and a null in the same place are duplicates.
+    """
+    name = "unique_together:" + "+".join(combo)
+    keys = ", ".join(q(c) for c in combo)
+    groups = f"SELECT {keys}, count(*) AS c FROM {rel} GROUP BY {keys} HAVING count(*) > 1"
+    extra = int(con.execute(f"SELECT coalesce(sum(c - 1), 0) FROM ({groups})").fetchone()[0])
+    samples: list[dict[str, Any]] = []
+    if extra and k:
+        cur = con.execute(f"SELECT * FROM ({groups}) LIMIT {int(k)}")
+        cols = [d[0] for d in cur.description]
+        samples = [{c: str(v) for c, v in zip(cols, r, strict=True)} for r in cur.fetchall()]
+    return RuleResult(name, "error", extra, n, 0.0, "repeated combination of " + ", ".join(combo), samples)
 
 
 def _samples(con: duckdb.DuckDBPyConnection, rel: str, pred: str, k: int) -> list[dict[str, Any]]:
