@@ -105,3 +105,21 @@ def test_invalid_freshness_limits_rejected(value):
     raw["freshness"] = {"column": "a", "max_age_hours": value}
     with pytest.raises(ContractError, match="max_age_hours"):
         parse_contract(raw)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [[["a"]], [["a", "a"]], [["a", "nope"]], ["a"], [["a", 1]], [["a", "b"], ["a", "b"]]],
+)
+def test_unique_together_is_validated(bad):
+    raw = {
+        "dataset": "d",
+        "version": "1.0.0",
+        "owner": "o",
+        "columns": [{"name": "a", "type": "int"}, {"name": "b", "type": "int"}],
+        "unique_together": bad,
+    }
+    with pytest.raises(ContractError):
+        parse_contract(raw)
+    raw["unique_together"] = [["a", "b"]]
+    assert parse_contract(raw).unique_together == (("a", "b"),)
