@@ -66,6 +66,7 @@ class Contract:
     freshness: Freshness | None = None
     checks: tuple[Check, ...] = field(default_factory=tuple)
     relationships: tuple[Relationship, ...] = field(default_factory=tuple)
+    unique_together: tuple[tuple[str, ...], ...] = field(default_factory=tuple)
     allow_extra_columns: bool = True
 
     def column(self, name: str) -> Column | None:
@@ -164,6 +165,18 @@ def parse_contract(raw: dict[str, Any]) -> Contract:
                 _number(r.get("max_violation_rate", 0.0), "max_violation_rate", maximum=1),
             )
         )
+    unique_together = []
+    for combo in raw.get("unique_together", []):
+        if not isinstance(combo, list) or len(combo) < 2 or not all(isinstance(c, str) for c in combo):
+            raise ContractError(f"unique_together needs a list of at least two column names: {combo!r}")
+        if len(set(combo)) != len(combo):
+            raise ContractError(f"unique_together lists a column twice: {combo}")
+        missing = [c for c in combo if c not in names]
+        if missing:
+            raise ContractError(f"unique_together {combo}: column {missing[0]!r} is not in the contract")
+        if tuple(combo) in unique_together:
+            raise ContractError(f"duplicate unique_together rule: {combo}")
+        unique_together.append(tuple(combo))
     min_rows = raw.get("min_rows", 0)
     if isinstance(min_rows, bool) or not isinstance(min_rows, int) or min_rows < 0:
         raise ContractError("min_rows must be a non-negative integer")
@@ -176,6 +189,7 @@ def parse_contract(raw: dict[str, Any]) -> Contract:
         freshness=freshness,
         checks=tuple(checks),
         relationships=tuple(relationships),
+        unique_together=tuple(unique_together),
         allow_extra_columns=_boolean(raw.get("allow_extra_columns", True), "allow_extra_columns"),
     )
 
