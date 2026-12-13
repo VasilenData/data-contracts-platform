@@ -246,7 +246,12 @@ def keyed(*combos):
 
 def keyed_frame():
     return pd.DataFrame(
-        {"day": [i // 10 for i in range(N)], "slot": [i % 10 for i in range(N)], "a": None, "b": range(N)}
+        {
+            "day": [i // 10 for i in range(N)],
+            "slot": [i % 10 for i in range(N)],
+            "a": pd.array([None] * N, dtype="Int64"),
+            "b": range(N),
+        }
     )
 
 
