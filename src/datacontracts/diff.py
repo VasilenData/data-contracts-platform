@@ -96,6 +96,10 @@ def diff_contracts(old: Contract, new: Contract) -> list[Change]:
         out.append(Change(SAFE, f"column {name}", f"added ({col.type}{'' if col.nullable else ', NOT NULL'})"))
     for name in old_cols.keys() & new_cols.keys():
         out.extend(_diff_column(old_cols[name], new_cols[name]))
+    for combo in sorted(set(old.unique_together) - set(new.unique_together)):
+        out.append(Change(BREAKING, f"unique_together {'+'.join(combo)}", "removed"))
+    for combo in sorted(set(new.unique_together) - set(old.unique_together)):
+        out.append(Change(SAFE, f"unique_together {'+'.join(combo)}", "added"))
     if new.min_rows < old.min_rows:
         out.append(Change(BREAKING, "min_rows", f"lowered: {old.min_rows} -> {new.min_rows}"))
     elif new.min_rows > old.min_rows:
