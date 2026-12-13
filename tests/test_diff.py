@@ -175,3 +175,11 @@ def test_new_extra_column_policy_agrees_with_validator_and_cli(tmp_path, capsys)
     assert main(["diff", str(old), str(new)]) == 1
     output = capsys.readouterr().out
     assert "BREAKING allow_extra_columns" in output and "VERSION TOO LOW" in output
+
+
+def test_unique_together_removed_is_breaking_and_added_is_safe():
+    with_rule = make(lambda r: r.update(unique_together=[["id", "ts"]]))
+    plain = make()
+    assert (BREAKING, "unique_together id+ts") in levels(with_rule, plain)
+    assert (SAFE, "unique_together id+ts") in levels(plain, with_rule)
+    assert levels(with_rule, with_rule) == set()
