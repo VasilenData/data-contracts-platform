@@ -229,3 +229,42 @@ def test_freshness_limit_is_inclusive(frame, tmp_path):
     c = contract(freshness={"column": "ts", "max_age_hours": 24})
     exactly = by_rule(run(frame, tmp_path, c, now=datetime(2026, 1, 2, 12, 0)))
     assert exactly["freshness"].passed  # 24.0 h old with a 24 h limit
+
+
+def keyed(*combos):
+    cols = [{"name": n, "type": "int"} for n in ("day", "slot", "a", "b")]
+    return parse_contract(
+        {
+            "dataset": "k",
+            "version": "1.0.0",
+            "owner": "o",
+            "columns": cols,
+            "unique_together": [list(c) for c in combos],
+        }
+    )
+
+
+def keyed_frame():
+    return pd.DataFrame(
+        {"day": [i // 10 for i in range(N)], "slot": [i % 10 for i in range(N)], "a": None, "b": range(N)}
+    )
+
+
+def test_unique_together_counts_extra_rows_per_repeated_combination(tmp_path):
+    df = keyed_frame()  # 10 slots per day: every (day, slot) pair is unique
+    c = keyed(("day", "slot"))
+    assert by_rule(run(df, tmp_path, c))["unique_together:day+slot"].violations == 0
+    df.loc[1, "slot"] = 0  # day 0 slot 0 now twice: 1 extra
+    df.loc[2, "slot"] = 0  # three times: 2 extra
+    df.loc[15, "slot"] = 4  # day 1 slot 4 is already used by row 14: 1 extra
+    r = by_rule(run(df, tmp_path, c))["unique_together:day+slot"]
+    assert r.violations == 3 and not r.passed and len(r.samples) == 2
+
+
+def test_unique_together_treats_nulls_as_values_and_skips_missing_columns(tmp_path):
+    df = keyed_frame()
+    df["b"] = range(100, 100 + N)
+    df.loc[0:1, "b"] = 7  # two rows with (null, 7)
+    c = keyed(("a", "b"))
+    assert by_rule(run(df, tmp_path, c))["unique_together:a+b"].violations == 1
+    assert "unique_together:a+b" not in by_rule(run(df.drop(columns=["a"]), tmp_path, c))
