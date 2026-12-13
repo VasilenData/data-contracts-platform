@@ -268,15 +268,53 @@ def test_model_level_tests_are_reported_as_skipped(tmp_path):
         models:
           - name: m
             data_tests:
-              - dbt_utils.unique_combination_of_columns:
-                  combination_of_columns: [a, b]
+              - dbt_utils.equal_rowcount:
+                  compare_model: ref('other')
             columns:
               - {name: a, data_type: int}
               - {name: b, data_type: int}
     """
     _, notes = import_dbt(schema(tmp_path, text))
     (n,) = skipped(notes)
-    assert "model" in n and "unique_combination_of_columns" in n
+    assert "model" in n and "equal_rowcount" in n
+
+
+COMBO = """
+    models:
+      - name: m
+        data_tests:
+          - dbt_utils.unique_combination_of_columns:
+              combination_of_columns: [a, b]
+              {extra}
+        columns:
+          - {{name: a, data_type: int}}
+          - {{name: b, data_type: int}}
+"""
+
+
+def test_unique_combination_of_columns_becomes_unique_together(tmp_path):
+    raw, notes = import_dbt(schema(tmp_path, COMBO.format(extra="")))
+    assert raw["unique_together"] == [["a", "b"]]
+    assert not skipped(notes)
+    assert parse_contract(raw).unique_together == (("a", "b"),)
+    assert 'unique_together:\n  - ["a", "b"]' in dbt_contract_yaml(raw, "s.yml", "m", notes)
+
+
+@pytest.mark.parametrize("extra", ['where: "a > 0"', "severity: warn", 'error_if: ">5"'])
+def test_unique_combination_with_filter_or_threshold_is_skipped(tmp_path, extra):
+    raw, notes = import_dbt(schema(tmp_path, COMBO.format(extra=extra)))
+    assert "unique_together" not in raw
+    (n,) = skipped(notes)
+    assert "unique_combination_of_columns" in n
+
+
+def test_imported_unique_together_catches_duplicate_keys(tmp_path):
+    raw, _ = import_dbt(schema(tmp_path, COMBO.format(extra="")))
+    data = tmp_path / "d.csv"
+    data.write_text("a,b\n1,1\n1,2\n2,1\n1,2\n")
+    r = validate(parse_contract(raw), str(data))
+    (bad,) = r.failures
+    assert bad.rule == "unique_together:a+b" and bad.violations == 1
 
 
 def test_constraints_primary_key_not_null_unique(tmp_path):
