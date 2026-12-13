@@ -94,9 +94,13 @@ columns:
   - {name: order_id, type: int, nullable: false, unique: true}
   - {name: amount, type: float, min: 0, max: 100000, max_violation_rate: 0.001}
   - {name: status, type: string, allowed: [paid, refunded]}
+unique_together:
+  - [order_id, line_no]
 checks:
   - {name: refund_not_above_amount, expr: "refund <= amount", severity: warn}
 ```
+
+`unique_together` lists column combinations that must be unique as a set (at least two columns each, all declared in `columns`). The result counts rows beyond the first for each repeated combination, and nulls count as values, as in `dbt_utils.unique_combination_of_columns`. Removing one is a breaking change in `diff`, adding one is safe.
 
 ## How it works
 
@@ -157,9 +161,10 @@ My first version used headroom 1, which makes each tolerance equal to January's 
 | `not_null`, `unique` | `nullable: false`, `unique: true` |
 | `accepted_values` | `allowed` |
 | `accepted_range` (dbt_utils) | `min` and `max`. A strict range (`inclusive: false`) is imported as inclusive and noted, which is slightly weaker |
+| `unique_combination_of_columns` (dbt_utils, model level) | a `unique_together` rule, when every listed column was imported and there is no `where`, `severity: warn` or threshold |
 | model-contract constraints `not_null`, `unique`, `primary_key` | the same rules |
 | `relationships` with a literal `ref('x')` or `source('s', 'x')` target | a contract `relationships` rule that names the target (see below) |
-| other tests, `relationships` with any other target, model-level tests, `where` filters, `severity: warn`, `error_if` and `warn_if` | skipped and listed |
+| other tests, `relationships` with any other target, other model-level tests, `where` filters, `severity: warn`, `error_if` and `warn_if` | skipped and listed |
 
 It reads both `data_tests` and the older `tests` key, and both the `arguments:` form and flat arguments. A `where: col is not null` filter is imported, because the validator already ignores nulls in `allowed` and `unique`. A column without a `data_type` is skipped, or typed from a file with `--source FILE`. With several models in the file, `--model` is required. I checked the null behavior against the sources of dbt's `unique`, `not_null` and `accepted_values` tests and dbt_utils' `accepted_range`.
 
