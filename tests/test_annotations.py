@@ -120,3 +120,8 @@ def test_locate_handles_block_style_yaml():
     text = "columns:\n  - name: ab\n    type: int\n  - name: a\n    type: int\n  - name: 'c'\n"
     assert locate(text, "min:a") == 4
     assert locate(text, "min:c") == 6
+
+
+def test_unique_together_points_at_the_list():
+    text = "dataset: d\nunique_together:\n  - [a, b]\n"
+    assert locate(text, "unique_together:a+b") == 2
